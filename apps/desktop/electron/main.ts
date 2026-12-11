@@ -269,6 +269,7 @@ import {
   registryPrimaryBootRoute,
   requestedConnectionMode,
   resolveDesktopRemoteRoute,
+  savedConnectionForUrl,
   v1SshTerminalPoolKey
 } from './desktop-remote-route'
 import { type DesktopSharedMetrics, registerDesktopSharedMetrics } from './desktop-shared-metrics'
@@ -14624,11 +14625,17 @@ async function fetchProfilesSessionSlice(searchParams, remoteProfiles, registryS
   const requested = (searchParams.get('profile') || 'all').trim() || 'all'
 
   if (requested !== 'all') {
-    const data = profileHasRemoteOverride(requested)
+    const overridden = profileHasRemoteOverride(requested)
+
+    const data = overridden
       ? await remoteSessionList(requested, searchParams)
       : await fetchPrimaryProfileSessions(searchParams, fetchJsonForProfile, {
           aggregate: globalRemoteSessions.fetchOptions()
         })
+
+    if (!overridden) {
+      await tagPrimaryAggregateRows(data, globalRemoteSessions.aggregateBackend, pinnedConnectionId ?? '', savedConnectionForUrl(readDesktopConnectionsRegistry))
+    }
 
     // The batched sidebar's Load more reads this profile's own flag; a slice read
     // straight from /api/profiles/sessions carries only totals (HADESK-1174).
@@ -14656,7 +14663,7 @@ async function mergeRemoteProfileSessions(searchParams, remoteProfiles, registry
 
   // The gateway the primary aggregate read. A URL/cloud registry primary is served by the primary backend
   // (reuseMatchingPrimaryRemoteBackend), never as a pooled registry source: answered here unless the read failed.
-  const primaryOwner = await tagPrimaryAggregateRows(base, globalRemoteSessions.aggregateBackend, pinned ?? '', readDesktopConnectionsRegistry)
+  const primaryOwner = await tagPrimaryAggregateRows(base, globalRemoteSessions.aggregateBackend, pinned ?? '', savedConnectionForUrl(readDesktopConnectionsRegistry))
 
   // Over-fetch each remote from offset 0 (limit+offset rows) so the merged window
   // is correct for this page — mirrors the primary's per-profile over-fetch.
