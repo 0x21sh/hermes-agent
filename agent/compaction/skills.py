@@ -143,6 +143,7 @@ def _synthetic_user_row(content: str) -> bool:
 
 def _build_verbatim_user_section(turns: list[Message], *, opening_only: bool = False) -> str:
     """Compacted region's REAL user messages verbatim, newest-first under a char budget (straddler truncated); "" if none.
+    Each is redacted whole: the cut and the "> " marks break up a key block, which no pattern matches after that.
     ``opening_only``: just a short quote of the ones older than the previous summary."""
     budget, cap = (_ACTIVE_TASK_MAX_CHARS, _ACTIVE_TASK_MAX_CHARS // 2) if opening_only else (_LEAN_USER_MESSAGES_BUDGET_CHARS, _LEAN_USER_MESSAGE_MAX_CHARS)
     collected: list[str] = []
@@ -157,7 +158,7 @@ def _build_verbatim_user_section(turns: list[Message], *, opening_only: bool = F
         verdict = _turns.user_row_provenance(row)
         if verdict.is_synthetic:
             continue
-        content = _typed_user_text(verdict.human_text)
+        content = _redact_compaction_text(_typed_user_text(verdict.human_text))
         if not verdict.explicit_user and _synthetic_user_row(content):
             continue
         remaining = budget - used
