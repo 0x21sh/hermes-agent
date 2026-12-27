@@ -4,7 +4,7 @@ import { test } from 'vitest'
 
 import { normalizeRegistry, REGISTRY_VERSION } from './connection-registry'
 import { savedConnectionForUrl } from './desktop-remote-route'
-import { tagPrimaryAggregateRows } from './profile-session-routing'
+import { tagPrimaryAggregateRows } from './primary-aggregate-owner'
 
 function registry(connections: Record<string, unknown>[]) {
   return normalizeRegistry({
@@ -39,5 +39,13 @@ test('a remote aggregate no single saved connection names keeps its rows untagge
   assert.deepEqual(await tagOneRow({ baseUrl: 'https://unregistered.test', mode: 'remote' }), untagged)
   assert.deepEqual(await tagOneRow({ baseUrl: mini.url, mode: 'remote' }, sameUrlTwice), untagged)
   // A saved remote is not the identity of a cloud aggregate on the same URL.
-  assert.deepEqual(await tagOneRow({ baseUrl: mini.url, mode: 'cloud' }), untagged)
+  assert.deepEqual(await tagOneRow({ baseUrl: mini.url, mode: 'remote', remoteKind: 'cloud' }), untagged)
+})
+
+test('an aggregate served by a saved Cloud agent is filed under that agent', async () => {
+  // buildRemoteConnection says `mode: 'remote'` for Cloud too; only `remoteKind` tells them apart.
+  const agent = { id: 'agent', kind: 'cloud', label: 'Agent', url: 'https://agent.example' }
+  const descriptor = { baseUrl: agent.url, mode: 'remote', remoteKind: 'cloud' }
+
+  assert.deepEqual(await tagOneRow(descriptor, registry([mini, agent])), { owner: 'agent', row: 'agent' })
 })
