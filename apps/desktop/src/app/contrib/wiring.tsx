@@ -213,6 +213,7 @@ import { TerminalHostSurface } from './terminal-host'
 import type { WiringActions, WiringApi } from './types'
 import { routeWakeEvent, useWakeWordAutoArm } from './wake-routing'
 import {
+  useConfigSavedRefresh,
   useCreditsNoticeDemo,
   useFreshSessionSync,
   useGatewayScopeRefresh,
@@ -724,6 +725,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
 
   useFreshSessionSync(startFreshSessionDraft, navigate, location.pathname, selectedStoredSessionId, activeSessionId)
   useGatewayScopeRefresh(activeConnectionId, activeGatewayProfile, refreshCurrentModel, refreshHermesConfig)
+  useConfigSavedRefresh(refreshHermesConfig)
 
   // New session anchored to a workspace. Seeds cwd + branch from the clicked
   // workspace; an explicit worktree path also drills the sidebar into that
