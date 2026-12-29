@@ -103,10 +103,11 @@ async def approve_pairing(body: PairingApprove):
         raise HTTPException(status_code=400, detail="platform and request_id or code are required")
 
     by_request_id = bool(body.request_id) or store.looks_like_request_id(target)
+    # In the profile's scope: the grant is mirrored into that profile's own ``.env`` allowlist (#77490).
     if by_request_id:
-        result = await asyncio.to_thread(store.approve_request, platform, target)
+        result = await config_scoped_to_thread(body.profile, lambda: store.approve_request(platform, target))
     else:
-        result = await asyncio.to_thread(store.approve_code, platform, target.upper())
+        result = await config_scoped_to_thread(body.profile, lambda: store.approve_code(platform, target.upper()))
     if result:
         return {"ok": True, "user": result}
     # Lockout only gates the code path — a stale request id must not surface
@@ -126,7 +127,7 @@ async def revoke_pairing(body: PairingRevoke):
     platform = (body.platform or "").lower().strip()
     if not platform or not body.user_id:
         raise HTTPException(status_code=400, detail="platform and user_id are required")
-    if await asyncio.to_thread(store.revoke, platform, body.user_id):
+    if await config_scoped_to_thread(body.profile, lambda: store.revoke(platform, body.user_id)):
         return {"ok": True}
     raise HTTPException(status_code=404, detail=f"User {body.user_id} not found in approved list for {platform}.")
 
