@@ -1535,6 +1535,7 @@ class _LoopState:
     api_duration: Any = None
     assistant_message: Any = None
     _iteration_budget_charged: bool = False
+    _iteration_start: tuple[int, bool] = (0, False)  # call count and grace flag before it (``turn.deferral``)
 
 
 # _LoopState fields seeded from TurnContext (same name minus the leading underscore).
@@ -1562,6 +1563,7 @@ def _run_phase(fn, agent, state: _LoopState, **extra):
     verdict = fn(agent, **{n: extra[n] if n in extra else getattr(state, n) for n in params})
     if fn is begin_iteration:
         state._iteration_budget_charged = verdict.action != "break" and not was_grace
+        state._iteration_start = (state.api_call_count, was_grace)
     latched = _LATCHED_VERDICT_FIELDS.get(getattr(fn, "__name__", ""), ())
     for f in fields(verdict):
         if f.name in ("action", "result"):
