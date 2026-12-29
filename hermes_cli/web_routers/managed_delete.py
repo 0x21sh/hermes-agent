@@ -8,7 +8,11 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from agent.file_safety import _guard_homes, deny_key, deny_path_under
+from hermes_cli import sqlite_safe_read
 from hermes_constants import named_profile_has_identity
+
+# A gateway updated in place still holds the sqlite_safe_read it loaded at boot, from before this name existed.
+_live_database_under = getattr(sqlite_safe_read, "live_database_under", lambda folder: None)
 
 
 def _exists_below(folder: str, names: list[str]) -> bool:
@@ -47,6 +51,8 @@ def delete_managed_path(target: Path, recursive: bool, stores: Iterable[str], he
     if recursive and target.is_dir() and _holds_home_or_store(target, stores, hermes_homes):
         raise HTTPException(status_code=403, detail=(
             "Refusing to delete a folder that contains your home folder, a Hermes home or saved credentials"))
+    if recursive and target.is_dir() and (database := _live_database_under(target)):
+        raise HTTPException(status_code=409, detail=f"Refusing to delete {target}: {database} is still open in this process")
     try:
         if target.is_dir():
             if recursive:
@@ -54,7 +60,10 @@ def delete_managed_path(target: Path, recursive: bool, stores: Iterable[str], he
             else:
                 target.rmdir()
         else:
-            target.unlink()
+            with sqlite_safe_read.offline_file_access(target, what="delete"):
+                target.unlink()
+    except sqlite_safe_read.LiveConnectionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except OSError as exc:
         status_code = 409 if target.is_dir() and not recursive else 500
         raise HTTPException(status_code=status_code, detail=f"Could not delete path: {exc}")
