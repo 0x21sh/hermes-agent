@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from agent.compaction.conversation_compression import recover_rotated_compression_session
 from agent.iteration_budget import IterationBudget
 from agent.request_tool_rows import tool_call_projection
-from agent.memory_context import build_memory_context_block, sanitize_context
+from agent.memory_context import build_memory_context_block, relabel_imitated_memory_block, sanitize_context
 from agent.memory_provider import is_trivial_prompt
 from session_rules.turns import (
     PRE_LLM_BLOCK_WITHHELD_PROMPT, VOICE_ASIDE_DISPLAY_METADATA_KEY, flatten_message_text, message_uid_or_none,
@@ -141,12 +141,15 @@ def compose_user_api_content(
     """Compose the API-bound content of the current turn's string user message.
 
     Single source for the ``api_content`` sidecar and the wire bytes so they never drift
-    (what turn N sends is what turn N+1 replays). ``None`` when nothing is injected or the
-    content is not a string (list content takes the text-part path)."""
+    (what turn N sends is what turn N+1 replays). ``None`` when the content goes out as it is (nothing
+    injected, no imitated memory block) or is not a string (list content takes the text-part path)."""
     if not isinstance(content, str):
         return None
     injection = compose_multimodal_context_part(ext_prefetch_cache, plugin_user_context)
-    return None if injection is None else content + "\n\n" + injection
+    sent = relabel_imitated_memory_block(content)
+    if injection is None:
+        return None if sent == content else sent
+    return sent + "\n\n" + injection
 
 
 def _with_ephemeral_context(content: Any, ext_prefetch_cache: str, plugin_user_context: str) -> Any:
