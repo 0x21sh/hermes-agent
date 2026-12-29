@@ -43,6 +43,7 @@ from session_rules.turns import MERGED_DURABLE_ROWS, RETIRED_DURABLE_ROWS, UNNAM
 from agent.conversation_loop import INTERRUPT_WAITING_FOR_MODEL_PREFIX
 from agent.interrupt_compat import request_hard_interrupt
 from agent.message_metadata import ABSORBED_MESSAGE_UIDS, MERGED_TURN_PREFIX, MESSAGE_UID, copy_identity_fields, is_compaction_scaffolding, replayed_display_fields
+from agent.steer_marker import neutralize_steer_marker
 from agent.turn_context import compression_made_progress
 from agent.session_activity import ActivityProvenance, AwakeIdleMeter
 from hermes_cli.config import config_exists
@@ -2735,7 +2736,7 @@ def _format_gateway_process_notification(evt: dict) -> str | None:
 
     # watch_disabled / overflow events carry their summary in `message` (process_registry formatter).
     if evt_type in ("watch_disabled", "watch_overflow_tripped", "watch_overflow_released"):
-        return f"[IMPORTANT: {evt.get('message', '')}]"
+        return neutralize_steer_marker(f"[IMPORTANT: {evt.get('message', '')}]")
 
     if evt_type == "watch_match":
         _pat = evt.get("pattern", "?")
@@ -2747,8 +2748,7 @@ def _format_gateway_process_notification(evt: dict) -> str | None:
             f"Command: {_cmd}\nMatched output:\n{_out}")
         if _sup:
             text += f"\n({_sup} earlier matches were suppressed by rate limit)"
-        text += "]"
-        return text
+        return neutralize_steer_marker(text + "]")
 
     from agent.completion_notices.rendering import WAKE_NOTICE_KINDS, format_process_notification
     if evt_type in ("async_delegation", "heartbeat", *WAKE_NOTICE_KINDS):
