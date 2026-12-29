@@ -4736,7 +4736,6 @@ export const en: Translations = {
     openFolder: 'Open folder',
     refreshTree: 'Refresh tree',
     wrapLines: 'Wrap lines',
-    unwrapLines: 'Unwrap lines',
     collapseAll: 'Collapse all folders',
     showIgnored: 'Show gitignored files',
     hideIgnored: 'Hide gitignored files',

@@ -4711,6 +4711,7 @@
     "rightSidebar.tryAgain",
     "rightSidebar.unreadableBody",
     "rightSidebar.unreadableTitle",
+    "rightSidebar.wrapLines",
     "sandbox.restarting",
     "sandbox.starting",
     "sandbox.stopping",
