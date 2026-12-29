@@ -15,7 +15,7 @@ import time
 import zipfile
 from datetime import datetime, timezone, UTC
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -91,6 +91,14 @@ async def list_pairing(profile: Optional[str] = None):
     return {"pending": await asyncio.to_thread(store.list_pending), "approved": store.list_approved()}
 
 
+async def _pairing_change(profile: Optional[str], change: Callable[[], Any]) -> Any:
+    """Run a grant or revoke. For a named profile it runs in that profile's scope, because it is
+    mirrored into that profile's own ``.env`` allowlist and live bots (#77490)."""
+    if (profile or "").strip():
+        return await config_scoped_to_thread(profile, change)
+    return await asyncio.to_thread(change)
+
+
 @router.post("/api/pairing/approve")
 async def approve_pairing(body: PairingApprove):
     store = _pairing_store(body.profile)
@@ -103,11 +111,10 @@ async def approve_pairing(body: PairingApprove):
         raise HTTPException(status_code=400, detail="platform and request_id or code are required")
 
     by_request_id = bool(body.request_id) or store.looks_like_request_id(target)
-    # In the profile's scope: the grant is mirrored into that profile's own ``.env`` allowlist (#77490).
     if by_request_id:
-        result = await config_scoped_to_thread(body.profile, lambda: store.approve_request(platform, target))
+        result = await _pairing_change(body.profile, lambda: store.approve_request(platform, target))
     else:
-        result = await config_scoped_to_thread(body.profile, lambda: store.approve_code(platform, target.upper()))
+        result = await _pairing_change(body.profile, lambda: store.approve_code(platform, target.upper()))
     if result:
         return {"ok": True, "user": result}
     # Lockout only gates the code path — a stale request id must not surface
@@ -127,7 +134,7 @@ async def revoke_pairing(body: PairingRevoke):
     platform = (body.platform or "").lower().strip()
     if not platform or not body.user_id:
         raise HTTPException(status_code=400, detail="platform and user_id are required")
-    if await config_scoped_to_thread(body.profile, lambda: store.revoke(platform, body.user_id)):
+    if await _pairing_change(body.profile, lambda: store.revoke(platform, body.user_id)):
         return {"ok": True}
     raise HTTPException(status_code=404, detail=f"User {body.user_id} not found in approved list for {platform}.")
 
