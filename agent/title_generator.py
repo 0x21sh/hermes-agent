@@ -426,9 +426,9 @@ _MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _MD_CODE_RE = re.compile(r"`+([^`]+)`+")
 # A run of the same delimiter wrapping a word; a delimiter beside whitespace (``a * b``) is not
-# emphasis, and an underscore inside a word (``snake_case``) never is (CommonMark intraword rule).
+# emphasis, and neither is an underscore inside a word (``snake_case``) or a dotted name (``__init__.py``).
 _MD_STAR_EMPHASIS_RE = re.compile(r"(\*{1,3}|~~)(?![\s*~])(.+?)(?<![\s*~])\1")
-_MD_UNDERSCORE_EMPHASIS_RE = re.compile(r"(?<!\w)(_{1,3})(?![\s_])(.+?)(?<![\s_])\1(?!\w)")
+_MD_UNDERSCORE_EMPHASIS_RE = re.compile(r"(?<![\w.])(_{1,3})(?![\s_])((?:[^_]|(?<=[^\W_])_(?=[^\W_]))+?)(?<!\s)\1(?!\w|\.\w)")
 _MD_LINE_PREFIX_RE = re.compile(r"^(?:#{1,6}\s+|>\s*|(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?)+")
 
 
@@ -460,7 +460,7 @@ def _first_prose_line(text: str) -> str:
     for raw in text.splitlines():
         if not raw.strip() or _is_fence_line(raw):
             continue
-        line = strip_inline_markdown(raw)
+        line = strip_inline_markdown(raw.lstrip())
         if line:
             return line
     return ""
