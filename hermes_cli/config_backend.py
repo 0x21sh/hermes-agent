@@ -224,6 +224,12 @@ def finish_interactive_config_save(path: Path) -> None:
             os.chmod(path, 0o600)
 
 
+def keeps_other_access(path: Path) -> bool:
+    """Managed installs and containers keep their deliberate modes, as in ``config._secure_file``."""
+    from hermes_constants import _container_or_chmod_skipped
+    return file_mode_manager(path) is not None or _container_or_chmod_skipped()
+
+
 def drop_other_access(path: Path) -> None:
     """Strip world bits from a just-written config file (#59726).
 
@@ -231,10 +237,9 @@ def drop_other_access(path: Path) -> None:
     config.yaml that was ever world-readable/writable stayed that way through every writer except
     ``save_config``. Writers that bypass ``FileBackend.write_path`` (migrations, restores,
     clones) call this after their own write. Only the "other" bits go: group bits and setgid stay for shared-group homes.
-    Managed installs and containers keep their deliberate modes, as in ``config._secure_file``.
+    Not where :func:`keeps_other_access`.
     """
-    from hermes_constants import _container_or_chmod_skipped
-    if file_mode_manager(path) is not None or _container_or_chmod_skipped():
+    if keeps_other_access(path):
         return
     try:
         mode = path.stat().st_mode & 0o7777
