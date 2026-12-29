@@ -1151,15 +1151,29 @@ def anthropic_foundry_pool(pool: Optional[CredentialPool], base_url: str) -> Opt
     and recovery both read it, so a rotation never reaches a row meant for another host (#154242)."""
     if pool is None:
         return None
-    rows = pool.entries()
-    kept = [row for row in rows if anthropic_foundry_entry_ok(row, base_url)]
-    if len(kept) == len(rows):
-        return pool
+    kept = [row for row in pool.entries() if anthropic_foundry_entry_ok(row, base_url)]
+    return _pool_of_rows(pool, kept)
+
+
+def _pool_of_rows(pool: CredentialPool, kept: list[PooledCredential]) -> Optional[CredentialPool]:
     if not kept:
         return None
+    if len(kept) == len(pool.entries()):
+        return pool
     view = CredentialPool(pool.provider, kept)
     view._persisted_token_pairs = pool._persisted_token_pairs
     return view
+
+
+def pool_at_endpoint(provider: str, base_url: str) -> Optional[CredentialPool]:
+    """The API keys stored for *provider* that were entered for *base_url*: exactly that address, else the first on
+    its origin (a rotation would move the chat to another path). None: the provider's ordinary key stands."""
+    from hermes_cli.route_identity import normalize_route_base_url
+    pool = _optional_runtime_pool(provider)
+    rows = [row for row in pool.entries() if row.auth_type == "api_key" and row.base_url] if pool is not None else []
+    exact = [row for row in rows if normalize_route_base_url(row.base_url) == normalize_route_base_url(base_url)]
+    kept = exact or [row for row in rows if same_base_url_origin(str(row.base_url), base_url)][:1]
+    return _pool_of_rows(pool, kept) if pool is not None else None
 
 
 def anthropic_foundry_key(model_cfg: Any, base_url: str, model: Optional[str] = None) -> str:

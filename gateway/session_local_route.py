@@ -14,15 +14,16 @@ def typed_url_route(params: dict, config: dict) -> tuple[str | bool | None, str 
     from gateway.session_route_identity import profile_route_identity
     from hermes_cli.runtime_provider_backends import own_endpoints
     from hermes_cli.runtime_provider_custom import _enabled_entries, _route_key, routed_custom_identity
-    from utils import same_base_url_origin
+    from utils import base_url_origin, same_base_url_origin
     url = params.get('base_url')
     if not isinstance(url, str) or not url.strip() or 'provider' in _without_auto_pick(params):
         return None, None
     held, model, typed = profile_route_identity(config), params.get('model') or profile_target(config)[0], _route_key(url)
     default = _default_provider(params, config, held)
-    if not default and _env_key_home(url, config):
-        return None, None  # nothing is configured: the environment's key for that very endpoint, as without a profile
-    homes = own_endpoints(default, model, config) if default else ()
+    if default:
+        homes = own_endpoints(default, model, config)
+    else:  # nothing is configured: the environment's key is at home on that whole origin, as without a profile
+        homes = {'{}://{}:{}'.format(*base_url_origin(url))} if _env_key_home(url, config) else ()
     own = {_route_key(home) for home in homes if same_base_url_origin(home, url)}
     if 'api_key' in params:
         return (None if own else True), None

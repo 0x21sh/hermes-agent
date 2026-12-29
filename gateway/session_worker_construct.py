@@ -160,18 +160,16 @@ _URL_FROM_LOGIN = frozenset({'openrouter', 'minimax-oauth', 'xai-oauth'})
 
 
 def _login_at_url(frozen, provider, model, url, fallback):
-    """*provider*'s own key, resolved as without a URL, sent to the *url* typed with it. Its pool stays only on its own
-    origin: a rotated row would carry the chat back to that row's address."""
+    """*provider*'s own key, resolved as without a URL, sent to the *url* typed with it. Without its pool: a rotated
+    row would carry the chat back to that row's address."""
     from hermes_cli.runtime_provider import frozen_runtime_config, resolve_runtime_provider, resolve_runtime_with_fallback
-    from utils import same_base_url_origin
     home = {**frozen, 'model': {k: v for k, v in frozen['model'].items() if k != 'base_url'}}
     with frozen_runtime_config(home):
         runtime, entry = (resolve_runtime_with_fallback(home, requested=provider, target_model=model) if fallback
                           else (resolve_runtime_provider(requested=provider, target_model=model), None))
     if entry is not None:
         return runtime, entry
-    moved = {} if same_base_url_origin(runtime['base_url'], url) else {'credential_pool': None}
-    return {**runtime, 'base_url': url.rstrip('/'), **moved}, None
+    return {**runtime, 'base_url': url.rstrip('/'), 'credential_pool': None}, None
 
 
 def route_runtime(policy, frozen, model, key, *, fallback=True):
@@ -180,25 +178,36 @@ def route_runtime(policy, frozen, model, key, *, fallback=True):
     control asking which route the session itself runs). The one resolver an in-process turn
     (``_resolve_policy_agent_runtime``) and a managed worker (``worker_route``) share."""
     from hermes_cli.runtime_provider import (
-        frozen_runtime_config, resolve_runtime_provider, resolve_runtime_with_fallback,
+        choose_pool_key, frozen_runtime_config, pool_at_endpoint, resolve_runtime_provider, resolve_runtime_with_fallback,
     )
-    from hermes_cli.runtime_provider_custom import _resolve_named_custom_runtime
+    from hermes_cli.runtime_provider_custom import (
+        _model_cfg_key_env_for, _resolve_named_custom_runtime, named_custom_provider_config_path)
     from hermes_cli.runtime_provider_missing_key import NO_KEY_PLACEHOLDER
     from gateway.session_policy import KEYLESS, TYPED_ENDPOINT, typed_base_url
-    provider: Any = (frozen.get('model') or {}).get('provider')
+    block = frozen.get('model') or {}
+    provider: Any = block.get('provider')
     request = json.loads(policy.request_json)
     launch_url = request.get('base_url')
     if launch_url:
         # The creation request is immutable identity, not the current selection: once a canonical
         # model mutation moved the route off the launch endpoint, the policy's selection wins.
         from hermes_cli.route_identity import normalize_route_base_url
-        if normalize_route_base_url(launch_url) != normalize_route_base_url((frozen.get('model') or {}).get('base_url')):
+        if normalize_route_base_url(launch_url) != normalize_route_base_url(block.get('base_url')):
             launch_url = None
     if launch_url and provider == 'custom' and frozen.get(TYPED_ENDPOINT) == KEYLESS:
-        # No saved key belongs to this URL. As the launch key, the placeholder wins over every pool, environment
-        # and host-name lookup below and in the turn's side calls.
-        key = NO_KEY_PLACEHOLDER
-    if launch_url and typed_base_url(request) and provider in _URL_FROM_LOGIN:
+        # No saved key belongs to this URL, unless a later /model picked an alias that brings its own. As the launch
+        # key, the placeholder wins over every pool, environment and host-name lookup below and in the side calls.
+        key = block.get('api_key') or _model_cfg_key_env_for(block, launch_url) or NO_KEY_PLACEHOLDER
+    typed = bool(launch_url and typed_base_url(request))
+    if typed and key is None and not named_custom_provider_config_path(provider, frozen):
+        # Each stored key goes to the address it was entered for. When all of those are rate limited, one is still
+        # sent: the provider's next key is for another address.
+        if rows := pool_at_endpoint(provider, launch_url):
+            picked = choose_pool_key(rows, provider, model=model)
+            stored = picked.api_key if picked else rows.entries()[0].runtime_api_key
+            runtime, entry = route_runtime(policy, frozen, model, stored, fallback=fallback)
+            return ({**runtime, 'credential_pool': rows} if entry is None else runtime), entry
+    if typed and provider in _URL_FROM_LOGIN:
         if key is None and provider != 'xai-oauth':
             return _login_at_url(frozen, provider, model, launch_url, fallback)
         if key is not None and provider != 'openrouter':

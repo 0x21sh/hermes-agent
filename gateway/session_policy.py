@@ -112,6 +112,7 @@ SELECTION_KEYS = ('default', 'provider', 'base_url', 'api_mode', 'selection_prof
                   'api_key_env')
 BYPASS_FIELDS = ('safe_mode', 'ignore_user_config')
 _ACTIVE_POLICY: ContextVar = ContextVar('local_session_policy', default=None)
+_ROUTE_POLICY: ContextVar = ContextVar('local_session_route_policy', default=None)
 _TURN_PROFILE: ContextVar = ContextVar('follow_profile_read', default=None)  # (policy, live) for a turn
 # Creation label -> agent surface. ``tool`` (third-party integrations, ``hermes chat --source tool``) and
 # ``oneshot`` (finite ``chat -q`` / ``-z`` runs) run as the CLI but keep their own stored label, so human
@@ -1385,7 +1386,7 @@ def _serving_local_desktop_within(scope):
 def policy_for_source(runner, source):
     from gateway.session_local import LocalSessionAdapter
     from gateway.config import Platform
-    if source is None or source.platform != Platform.LOCAL:  # None: a history mount, which runs nothing
+    if getattr(source, 'platform', None) != Platform.LOCAL:  # None: a history mount, which runs nothing
         return None
     adapter = runner._adapter_for_source(source)
     if isinstance(adapter, LocalSessionAdapter) and adapter.authorize_source(source):
@@ -1633,9 +1634,20 @@ def pinned_by_launch(base_url) -> bool:
     return bool(typed) and normalize_route_base_url(typed) == normalize_route_base_url(base_url)
 
 
+@contextmanager
+def route_scope(policy):
+    """Bind the session whose route is used outside its turn (a one-shot, the goal judge, a slash command), so what
+    its launch decided about the typed endpoint holds there too."""
+    token = _ROUTE_POLICY.set(policy)
+    try:
+        yield
+    finally:
+        _ROUTE_POLICY.reset(token)
+
+
 def typed_launch_url() -> str:
-    """The endpoint this turn's session was launched on without naming a provider, else ``''``."""
-    policy = active_policy()
+    """The endpoint the session running here was launched on without naming a provider, else ``''``."""
+    policy = active_policy() or _ROUTE_POLICY.get()
     if policy is None or not json.loads(policy.config_json).get(TYPED_ENDPOINT):
         return ''
     return json.loads(policy.request_json).get('base_url') or ''
